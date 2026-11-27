@@ -47,7 +47,7 @@ description: 用 Orca 并行编排器指挥 Claude Code / Codex / CodeBuddy Code
 | 安装包 | `I:\installers\orca-windows-setup.exe` |
 | magpie | `C:\Users\admin\AppData\Local\Programs\magpie\magpie.com`，网关 `http://127.0.0.1:3425`，token `magpie` |
 | Node/npm 前缀 | `C:\Users\admin\Documents\Codex\2026-08-23\gei-2\work\tools\node-v24.19.0-win-x64` |
-| CLI 版本 | claude 2.1.328、codex-cli 0.170.0（`@openai/codex`）、codebuddy 2.185.0（`@tencent-ai/codebuddy-code`） |
+| CLI 版本 | claude 2.1.328、codex-cli 0.170.0（`@openai/codex`）、codebuddy 2.187.0（`@tencent-ai/codebuddy-code`，2026-11-27 实测） |
 | 远程执行 | `hrun <file.ps1> [waitSecs]`、`hshot <out.png>`、`hcheck`（来自 home-browser-control） |
 
 ## 一、安装 Orca 到 I 盘
@@ -125,6 +125,8 @@ orca agent read --session orca_session_id:<...> # 读某会话完整回话
 - 一份 `TASK.md` 任务书(要求"真搜不许编"、覆盖数量、输出格式、每条带证据 URL),committed 进 master,三个 worktree 各 checkout 一份。
 - prompt 让 agent "读 TASK.md 并用 websearch.cmd/fetch.cmd 执行,写 ranking.md"。实测 Claude/Codex/CodeBuddy 各搜十几组词、抓 20+ 页、各出一版 30KB+ 带真链接的榜,主 Claude 再交叉校准合并。
 - **CodeBuddy 的信任墙用 CLI 过**:`orca terminal send --terminal <h> --enter`(选中的"Trust folder only"回车放行);之后它那个"Select login method"菜单是空闲画面,`agent list` 显示 working/done 即后台已在跑(走 magpie 不用登录)。
+- **⚠️ 两个屏别搞混(2026-11-27 复测踩到)**:① **信任墙** "Do you trust the files in this folder?" → 用 `--enter` 放行(上一条)。② **"Select login method" 登录菜单** → **千万别发 `--enter`**!实测 CodeBuddy v2.187.0 启动进新 worktree 会直接停在这个菜单,此时发 `--enter` = 选中"Log in via Chinese Site",弹出腾讯 OAuth `Waiting for auth...`(真登录流程,任务根本不需要)。agent 其实已在后台跑,这个菜单只是空闲画面,别碰 Enter、别管它。
+- **实证"看文件别看 TUI"**:同次复测,CodeBuddy 即便停在登录菜单、TUI 面板显示 "Recent activity: No recent activity",仍后台跑完了 `git clone`,把公开 repo 拉进 worktree(HEAD = 当时最新 commit)。→ 判断成败一律看 **worktree 里的真实文件变化 / `git log` / `agent list` 的 state**,**绝不信 TUI 的 Recent activity 面板**(它会误导成"没动")。
 
 **常驻搜索套件(2026-11-25 提成独立 repo,以后每次调研直接复用)**：上面那套工具包已从单个调研仓库提取成**常驻套件 `I:\agent-search-kit`**(已 `orca repo add`,repo id **efe57995-30af-4e66-9826-3ad1990ec571**)。内含 `websearch.cmd`/`fetch.cmd`(已配 7897 代理+UTF-8)、`AGENTS.md`(fullweb-search 方法论:真搜不许编、关键词扩展、每引擎多翻、逐个打开候选、S/A/B/C 分级、每条带证据 URL——**放仓库根,三家进 worktree 自动加载**;另有 `CLAUDE.md` 指向它)、`TASK.template.md`(只放本次问题)、`README.md`。**关键认知**:`~/.claude/skills` 是 Claude Code 专有,Codex/CodeBuddy 不读;跨三家共享能力的正确位置是 **worktree 里的 `AGENTS.md` + 脚本**(三家公认的常驻指令文件)。**CodeBuddy 认 AGENTS.md 已实跑确认(2026-11-25)**:它的 Tips 面板原生列出 "CODEBUDDY.md or AGENTS.md";给它一个完全不提 AGENTS.md 用法的 prompt,它能一字不差引用 AGENTS.md 里的「铁律」、认出脚本路径,并声明"只凭已加载上下文、没开文件"。注意两点:① CodeBuddy 跑完后 TUI 停在 "Select login method" 是红鲱鱼,`agent list` 的 `state:done` + `lastAssistantMessage` 才是真相(走 magpie 不用登录,文件工具照常执行);② 它可能嘴上说"已写 result.md",要 `dir`/`type` 核实落盘。**一次调研流程**:① 给每个 agent 一句具体问题(写进启动 prompt,或拷 `TASK.template.md` 为本 worktree 的 `TASK.md`);② 给三个 agent 各开 worktree(分支 s-claude/s-codex/s-codebuddy);③ 启动,方法论由 AGENTS.md 自带,要求写 `result.md`;④ 三份出齐后协调者合并(去重取并集、冲突标注)→ 发 HTML(Artifact)+ 存档飞书。**边界**:本套件只做"搜索引擎召回 + 读网页正文";社交平台评论区深挖(抖音/小红书/知乎/B站 评论楼中楼)仍要在办公室 Mac 用 fullweb-search skill 跑(需登录态 + home-browser-control)。注意三个 agent 走 magpie 的 GLM/GPT **非真 Opus**,但产出搜得出、带证据 URL。
 
