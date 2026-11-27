@@ -37,6 +37,39 @@ ln -s /path/to/orca-home-orchestration ~/.claude/skills/orca-home-orchestration
 
 装好后,真正把 Orca 跑起来还要装 Orca GUI+CLI、接 magpie、落地搜索套件 —— 从零的完整步骤见 [`references/install.md`](references/install.md)。
 
+## 让其他 agent 调用
+先看清一个区别,它决定怎么装:
+
+| Agent | 认 `~/.claude/skills/` 吗 | 安装方式 |
+|---|---|---|
+| **桌面版 / CLI Claude Code** | ✅ 认 | clone 进 skills 目录即可触发 |
+| **CodeBuddy / Codex / 其它** | ❌ 不认 skill | 当**普通仓库**读 `SKILL.md`,或用 worktree 根 `AGENTS.md` |
+
+一套提示语并不通吃。下面三段可直接复制给对应 agent。
+
+**① 给桌面版 / CLI Claude Code(它认 skill)**
+```
+请把这个公开 skill 装到我本机的 Claude Code:
+git clone https://github.com/shaoyunhao0107/orca-home-orchestration.git ~/.claude/skills/orca-home-orchestration
+(Windows 换成 "$env:USERPROFILE\.claude\skills\orca-home-orchestration")
+装完读 SKILL.md 和 references/install.md,告诉我这台机器还缺哪些前置(Orca GUI+CLI、magpie、搜索套件),再按 install.md 从零把 Orca 跑起来。
+```
+装完重启 Claude Code,说「orca 把这个任务扇给三个 agent 跑」即可触发。
+
+**② 给 CodeBuddy(不认 skill,当文档读)**
+CodeBuddy 没有 skill 机制,别指望 clone 进某目录它会自动认,直接让它读仓库原文:
+```
+读这个仓库里的 SKILL.md 和 references/install.md 当操作手册,照着在这台机器上把 Orca 编排跑起来:
+git clone https://github.com/shaoyunhao0107/orca-home-orchestration.git
+文中 I: 盘路径、ssh homewin、127.0.0.1:3425(magpie)、repo UUID 都是作者机器的值,换成这台机器的实际值。
+```
+
+**③ 更推荐:别逐个装,用 AGENTS.md 统一下发**
+这套 orca 的核心认知就是——跨三家共享"干活的方法论",不是装三次 skill,而是把能力放到 **worktree 根目录的 `AGENTS.md` + 脚本**,三家进目录会自动加载(已实测):
+- **skill** 只给**编排者那一个 Claude Code** 提供"怎么指挥这三家"的流程(fan-out、读回结果、合并);
+- **`AGENTS.md`** 给**被指挥的三家**统一下发"怎么干活"的方法论;
+- 新机器照 [`references/install.md`](references/install.md) 落地这套分工即可。
+
 > 本仓库是公开副本;原始维护在作者的私有 skills 总仓库,两边同步。
 
 > 注:文中的本机路径(I: 盘、`C:\Users\admin`)、`ssh homewin` 别名、repo UUID、magpie 的 `127.0.0.1:3425` 本机网关都是作者机器的具体值,照搬到你的机器时需替换成你自己的。
