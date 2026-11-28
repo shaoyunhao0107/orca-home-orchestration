@@ -161,6 +161,19 @@ orca orchestration task-update --from <handle> --run <runId> --id <taskId> --sta
 - PowerShell 传给原生程序的**命令行参数不走 UTF-8**（即使 `chcp 65001` + `$OutputEncoding=UTF8` 也治不了 argv），所以 `--name` 用中文会在云盘里**乱码**。对策：`--name` 用**纯英文/ASCII**（文档内容和标题仍是中文、打开正常），或建完用 `lark-cli drive +delete --file-token <tok> --type file --yes` 删掉乱码再重建。
 - stdin 的**内容**要正确：跑之前设 `chcp 65001` + `[Console]::OutputEncoding=$OutputEncoding=(New-Object System.Text.UTF8Encoding $false)`，否则正文也会乱码（看 size_bytes 是否偏小判断）。
 
+## 七、WebUI（网页发起 fan-out，P1 实测）
+
+把 fan-out 做成网页：浏览器里选 agent + 每 agent 模型 + 合并模型、填关键词、看实时进度、回看历史。底层还是 orca CLI。文件在家里 `I:\orca-webui\`：
+- `orchestrator.py` — 无头编排器（P0 内核）：关键词→每 agent checkout worktree→写 TASK.md→`orca agent launch`→轮询 `agent list` 到 done→读各 `result.md`→**一次 magpie 合并**→HTML。支持 `--models claude=x,codex=y` per-agent 覆盖、`--merge-model`、启动即写 `meta.json`（历史/进度中途可读）。中文只走文件、英文 argv。
+- `app.py` — FastAPI（`0.0.0.0:8700`），单 Bearer token（`token.txt` 自动生成）。路由：`GET /api/config`（orca 装的 agent + magpie `/v1/models` 全量，给下拉框）、`POST /api/run`（选项→拉起 orchestrator 子进程）、`GET /api/runs` 历史、`GET /api/run/{id}`（含 merged_md）、`/html` 完整结果页、`/stream`（**SSE** tail `orchestrator.log`，出 `status.json` 推 `done`）。无 token→401（实测）。
+- `index.html` — 单页前端（marked 渲染，token 存 localStorage）。
+- `start_webui.cmd` + 计划任务 **`OrcaWebUI`**（`schtasks /sc onlogon`）。
+
+**必须常驻、不能挂在 ssh 上**：公网/手机访问要求服务脱离发起它的 ssh 会话。`python app.py` 由我的 ssh 拉起时，ssh 一断 uvicorn 就死。改用计划任务：`schtasks /create /tn OrcaWebUI /tr "I:\orca-webui\start_webui.cmd" /sc onlogon /rl highest /f` 再 `schtasks /run /tn OrcaWebUI`。实测计划任务会话里 orca CLI 可用（`/api/config` 能返回 agent 列表即证明能发起 run）。换服务时先 `netstat -ano | findstr :8700` 找 LISTENING 的 PID `taskkill /F`，再起任务（同端口冲突）。token.txt 不变，重启不换 token。orchestrator 子进程是 Popen 出来的、不随 uvicorn 重启而死（Windows 无级联 kill），结果照写盘，新服务从 run 目录读回历史。
+**合并模型别用满血 glm-5.3**：P0 实测 `ali/glm-5.3` 合并曾 300s urlopen 超时（有重试兜底）；换 `ali/ZHIPU/GLM-5.3-Flash` 又快又没超时，合并质量够用。
+**per-agent 模型覆盖有坑**：orca `--model` 收「provider model id」——CodeBuddy 走 magpie 时就是 magpie id（`ali/glm-5.3`）；claude/codex 要各自 provider 的原生 id，直接塞 magpie id 未必映射得上。UI 里默认留空（用 agent 自身默认，这条已验证最稳），覆盖按 agent 分别验。
+公网暴露本身在路由器/防火墙那层（端口转发到 8700），服务端已 `0.0.0.0`+token 就绪。
+
 ## 四、踩坑（全部实测）
 
 - **fan-out 不建 worktree / `agent_session_operation_unknown`**：目录没 `orca repo add` 注册。先注册再扇。
