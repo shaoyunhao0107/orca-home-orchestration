@@ -177,6 +177,13 @@ orca orchestration task-update --from <handle> --run <runId> --id <taskId> --sta
 **Windows 写 JSON 必带 encoding**：`open(path,"w")` 不带 `encoding="utf-8"` 时走系统默认 GBK，status.json 一旦含中文（launch_errors）就被写成 GBK，而读端按 UTF-8 读 → 乱码。实测踩过，所有写盘 open 都显式 `encoding="utf-8"`。
 公网暴露本身在路由器/防火墙那层（端口转发到 8700），服务端已 `0.0.0.0`+token 就绪。
 
+**P1.1：任务模板 + 合并/对比（2026-11-28 实测）**。把 WebUI 从「只能搜索」升级成任务无关的群发器——关键认知：**orca 引擎本身与任务无关，决定 agent 干什么的是 worktree 根的 `AGENTS.md` + 给它的 prompt/TASK.md**。于是 `orchestrator.py` 加 `--task-type`/`--mode` 两个维度：
+- **task_type**：`search`（走 agent-search-kit，AGENTS.md=搜索方法论，产排行榜）/ `doc`（写文档）/ `free`（自由任务）。**doc/free 不能复用搜索仓库**——那份 AGENTS.md 会逼 agent 去联网搜。为此新建**中性仓库 `I:\orca-freetask`**，AGENTS.md 只说「读 TASK.md、自主做、写 result.md、没给联网工具就凭知识别编」。`SPECS` 字典把 task_type 映射到 (repo_id, ws_base, prompt)；`write_task()` 和 `merge()` 的 system prompt 都按 task_type 分支（搜索=排行榜表格，doc/free=取长补短融一份）。
+- **mode**：`merge`（原行为，magpie 合一份）/ `compare`（**不调 magpie**，三家 result.md 原样并排）。compare 时 `merged.html` 改成三列 `.cols` 布局（窄屏竖排），飞书归档推三家拼接版；`app.py` 的 `/api/run/{id}` 始终返回 `parts`（读 `result-<ag>.md`），前端 compare 时渲染三列、merge 时渲染 `merged_md`。
+- 前端加「任务类型」「汇总方式」两个下拉，输入框 label/placeholder 随 task_type 变，历史条目带 `🔎搜索·合并` 这类 tag。
+- **实测**：free+compare 两 agent（claude+codex 走 magpie）跑通，各出真内容、无 launch_errors、三列页生成、飞书归档成功。
+- **没做（押后）**：⑧协调者编排（`orca orchestration`，见三点五）、代码任务 fan-out、agent 串联（P2）。等前两个用顺手再上。
+
 ## 四、踩坑（全部实测）
 
 - **fan-out 不建 worktree / `agent_session_operation_unknown`**：目录没 `orca repo add` 注册。先注册再扇。
