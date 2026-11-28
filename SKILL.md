@@ -171,7 +171,10 @@ orca orchestration task-update --from <handle> --run <runId> --id <taskId> --sta
 
 **必须常驻、不能挂在 ssh 上**：公网/手机访问要求服务脱离发起它的 ssh 会话。`python app.py` 由我的 ssh 拉起时，ssh 一断 uvicorn 就死。改用计划任务：`schtasks /create /tn OrcaWebUI /tr "I:\orca-webui\start_webui.cmd" /sc onlogon /rl highest /f` 再 `schtasks /run /tn OrcaWebUI`。实测计划任务会话里 orca CLI 可用（`/api/config` 能返回 agent 列表即证明能发起 run）。换服务时先 `netstat -ano | findstr :8700` 找 LISTENING 的 PID `taskkill /F`，再起任务（同端口冲突）。token.txt 不变，重启不换 token。orchestrator 子进程是 Popen 出来的、不随 uvicorn 重启而死（Windows 无级联 kill），结果照写盘，新服务从 run 目录读回历史。
 **合并模型别用满血 glm-5.3**：P0 实测 `ali/glm-5.3` 合并曾 300s urlopen 超时（有重试兜底）；换 `ali/ZHIPU/GLM-5.3-Flash` 又快又没超时，合并质量够用。
-**per-agent 模型覆盖有坑**：orca `--model` 收「provider model id」——CodeBuddy 走 magpie 时就是 magpie id（`ali/glm-5.3`）；claude/codex 要各自 provider 的原生 id，直接塞 magpie id 未必映射得上。UI 里默认留空（用 agent 自身默认，这条已验证最稳），覆盖按 agent 分别验。
+**per-agent 模型覆盖有坑（已实测）**：orca `--model` 收「provider model id」——CodeBuddy 走 magpie 时就是 magpie id（`ali/glm-5.3`）；claude/codex 要各自 provider 的原生 id，直接塞 magpie id 未必映射得上。**而且 orca 对坏 model 照样 `ok:True` 起终端**（`--model ali/不存在` 实测仍返回 ok、起 agent），不在启动时报错——agent 跑起来用不了模型才挂。所以别指望「启动失败」兜底。
+**失败可见按产出判定**：真正的失败模式是「已启动但没写出 result.md」。orchestrator poll 后对每个 launched 的 agent 检查 `result.md` 是否为空，空的就进 `launch_errors`（带完成状态 + 若指定过模型则提示该模型可能用不了），写进 status.json，UI 顶部标红。实测：claude 配坏模型→秒 done 但 0 产出→被正确标出。
+**Feishu 存档**：合并成功后 `feishu_archive()` 把 merged.md 推飞书云盘，url 进 status.json `feishu_url`，UI 显「📄 飞书存档」。关键——**直接把 UTF-8 字节喂给 `lark-cli markdown +create --content - --name "<ASCII>.md" --format json` 的 stdin，绕开 PowerShell**（六节那些编码坑都是 PowerShell re-encode 造成的，Python subprocess 直喂 stdin 就没有），`--name` 仍须 ASCII（中文 argv 乱码），返回 `data.url`。
+**Windows 写 JSON 必带 encoding**：`open(path,"w")` 不带 `encoding="utf-8"` 时走系统默认 GBK，status.json 一旦含中文（launch_errors）就被写成 GBK，而读端按 UTF-8 读 → 乱码。实测踩过，所有写盘 open 都显式 `encoding="utf-8"`。
 公网暴露本身在路由器/防火墙那层（端口转发到 8700），服务端已 `0.0.0.0`+token 就绪。
 
 ## 四、踩坑（全部实测）
