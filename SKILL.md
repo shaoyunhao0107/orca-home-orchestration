@@ -184,6 +184,10 @@ orca orchestration task-update --from <handle> --run <runId> --id <taskId> --sta
 - **实测**：free+compare 两 agent（claude+codex 走 magpie）跑通，各出真内容、无 launch_errors、三列页生成、飞书归档成功。
 - **没做（押后）**：⑧协调者编排（`orca orchestration`，见三点五）、代码任务 fan-out、agent 串联（P2）。等前两个用顺手再上。
 
+**P1.2：运维——服务会中途死，加桌面一键脚本（2026-12-02 实测）**。实测故障：机器没重启、计划任务仍在，但 8700 打不开——**uvicorn 进程使用中自己死了，而 onlogon 任务只在登录时拉一次，中途死不会自动重起**。排查：`netstat -ano|findstr :8700|findstr LISTENING` 空=没起 → 看 `server.log` → 直接跑若报 `Errno 10048`（端口占用）说明其实在跑。拉起：`schtasks /run /tn OrcaWebUI`。
+- **桌面一键脚本**（给用户双击）：生成器读 token.txt → 取真桌面路径（防 OneDrive）→ 写 **GBK 编码**的 .cmd（中文 echo 才不乱码）。脚本：`netstat` 判断 8700 → 没起就 `schtasks /run` + `ping -n 2` 轮询等绑定 → `start "" "http://localhost:8700/?token=<TOK>"`。
+- 前端加 **`?token=` 自动登录**：boot 读 URL token 写进 localStorage，再 `history.replaceState` 抹掉地址栏，用户不用手输。
+
 ## 四、踩坑（全部实测）
 
 - **fan-out 不建 worktree / `agent_session_operation_unknown`**：目录没 `orca repo add` 注册。先注册再扇。
