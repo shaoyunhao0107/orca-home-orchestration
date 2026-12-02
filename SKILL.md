@@ -187,6 +187,7 @@ orca orchestration task-update --from <handle> --run <runId> --id <taskId> --sta
 **P1.2：运维——服务会中途死，加桌面一键脚本（2026-12-02 实测）**。实测故障：机器没重启、计划任务仍在，但 8700 打不开——**uvicorn 进程使用中自己死了，而 onlogon 任务只在登录时拉一次，中途死不会自动重起**。排查：`netstat -ano|findstr :8700|findstr LISTENING` 空=没起 → 看 `server.log` → 直接跑若报 `Errno 10048`（端口占用）说明其实在跑。拉起：`schtasks /run /tn OrcaWebUI`。
 - **桌面一键脚本**（给用户双击）：生成器读 token.txt → 取真桌面路径（防 OneDrive）→ 写 **GBK 编码**的 .cmd（中文 echo 才不乱码）。脚本：`netstat` 判断 8700 → 没起就 `schtasks /run` + `ping -n 2` 轮询等绑定 → `start "" "http://localhost:8700/?token=<TOK>"`。
 - 前端加 **`?token=` 自动登录**：boot 读 URL token 写进 localStorage，再 `history.replaceState` 抹掉地址栏，用户不用手输。
+- **自愈看门狗（2026-12-02 实测）**：onlogon 治不了「中途死」。加每分钟跑的任务 **`OrcaWatchdog`**（`schtasks /create /f /tn OrcaWatchdog /tr "cmd /c I:\orca-webui\watchdog.cmd" /sc MINUTE /mo 1 /it /ru admin`，`/it /ru admin` 从 SSH 能建）。`watchdog.cmd`：8700 在监听就 `exit /b 0`（避免重复绑定报 10048），没在就 `powershell Start-Process -WindowStyle Hidden start_webui.cmd` 拉起。实测 taskkill 杀掉 → ~23s 后换新 PID 拉回、health=ok。
 
 ## 四、踩坑（全部实测）
 
